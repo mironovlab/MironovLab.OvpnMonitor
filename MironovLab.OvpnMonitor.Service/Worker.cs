@@ -238,6 +238,16 @@ namespace MironovLab.OvpnMonitor.Service
                 userId = user.Id;
                 _userIdByCommonName[commonName] = userId;
             }
+            else if (!string.IsNullOrEmpty(ipAddress))
+            {
+                var user = ctx.Users.Find(userId);
+                if (user != null && user.IPAddress != ipAddress)
+                {
+                    _logger.LogInformation("Updating IP address of user {0}: {1} -> {2}", commonName, user.IPAddress, ipAddress);
+                    user.IPAddress = ipAddress;
+                    ctx.SaveChanges();
+                }
+            }
 
             return userId;
         }

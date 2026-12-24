@@ -28,6 +28,9 @@ namespace MironovLab.OpenVPN.Management.CommandResults.Parsers
 
             foreach (var line in lines)
             {
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
                 try
                 {
                     ParseUtils.SequentialSplit(line, Constants.MessageParamSplitter, _data);

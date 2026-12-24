@@ -100,21 +100,25 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                     }
 
                     using var stdout = process.StandardOutput;
-                    while (!stdout.EndOfStream)
+                    while (true)
                     {
-                        if (stoppingToken.IsCancellationRequested)
-                            return;
                         try
                         {
-                            var line = await WaitFor(stdout, "accepting UDP connection from");
+                            var line = await WaitFor(stdout, "accepting UDP connection from", stoppingToken);
+                            if (line == null)
+                                break;
                             var @params = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                             var src = IPEndPoint.Parse(@params.Last());
                             _logger.LogTrace("Read source endpoint: {0}", src);
-                            line = await WaitFor(stdout, "forked off child process");
+                            line = await WaitFor(stdout, "forked off child process", stoppingToken);
+                            if (line == null)
+                                break;
                             @params = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                             var psid = @params.Last();
                             _logger.LogTrace("Read forked process ID: {0}", psid);
-                            line = await WaitFor(stdout, $"socat[{psid}] N successfully connected from local address");
+                            line = await WaitFor(stdout, $"socat[{psid}] N successfully connected from local address", stoppingToken);
+                            if (line == null)
+                                break;
                             @params = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                             var dst = IPEndPoint.Parse(@params.Last());
                             _logger.LogTrace("Read destination endpoint: {0}", dst);
@@ -128,11 +132,15 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                                 _logger.LogDebug("Translated: {0} -> {1}", dst, src);
                             }
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not (OperationCanceledException or IOException))
                         {
                             _logger.LogError(ex, "Failed to parse rule");
                         }
                     }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -142,20 +150,22 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                 finally
                 {
                     process.Kill();
-                    process.WaitForExit();
+                    await process.WaitForExitAsync(CancellationToken.None);
                 }
             }
         }
 
-        private async Task<string> WaitFor(StreamReader stdout, string text)
+        /// <returns>The first line containing <paramref name="text"/>, or null if the stream has ended</returns>
+        private async Task<string> WaitFor(StreamReader stdout, string text, CancellationToken cancellationToken)
         {
-            while (true)
+            while (await stdout.ReadLineAsync(cancellationToken) is { } line)
             {
-                var line = await stdout.ReadLineAsync();
                 if (line.Contains(text, StringComparison.OrdinalIgnoreCase))
                     return line;
                 _logger.LogTrace("Read line (skipped): {0}", line);
             }
+
+            return null;
         }
     }
 }

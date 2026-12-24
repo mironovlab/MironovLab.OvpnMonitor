@@ -92,12 +92,8 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                     }
 
                     using var stdout = process.StandardOutput;
-                    while (!stdout.EndOfStream)
+                    while (await stdout.ReadLineAsync(stoppingToken) is { } line)
                     {
-                        if (stoppingToken.IsCancellationRequested)
-                            return;
-
-                        var line = await stdout.ReadLineAsync();
                         _logger.LogTrace("NAT rule string read: {0}", line);
                         var @params = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                         if (string.Equals(@params[1], _proto, StringComparison.OrdinalIgnoreCase))
@@ -137,6 +133,10 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                         }
                     }
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error with working with conntrack process");
@@ -145,7 +145,7 @@ namespace MironovLab.OvpnMonitor.Service.AddressTranslation
                 finally
                 {
                     process.Kill();
-                    process.WaitForExit();
+                    await process.WaitForExitAsync(CancellationToken.None);
                 }
             }
         }
